@@ -4,7 +4,7 @@
 
 
 //------- LOVnS abstract machine ----------------//
-#define LOVnS_MaxTab 512    //disk block size = 512 bytes
+#define LOVnS_MaxTab 512    //capacity of the table inside each block
 typedef struct LOVnS_blk {
     char tab[LOVnS_MaxTab];  
     int  used;  //number of bytes used in the block
@@ -17,8 +17,8 @@ typedef struct LOVnS_blk {
        long nbBlocks;         //number of blocks
        long nbRecords;      //number of records (active subscriber records)
        long newblock;     //number of the physical block to be allocated 
-       long delBlocks;     //number of deleted recs
-       long freeblock;  //number of the freed block (recycled)
+       long delRecs;     //number of deleted recs
+       long freeblock;  //the head of the free blocks list 
    } LOVnS_header;
 
    //File type definition
@@ -30,5 +30,6 @@ typedef struct LOVnS_blk {
    }LOVnS;
 
    //function headers
+   
 
 #endif
