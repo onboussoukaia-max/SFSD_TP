@@ -3,7 +3,8 @@
 #include <stdio.h>
 
 
-//------- LOVnS abstract machine ----------------//
+//---------------------------- LOVnS abstract machine ------------------------------------------------//
+//********************************************************************************************************************************* */
 #define LOVnS_MaxTab 512    //capacity of the table inside each block
 typedef struct LOVnS_blk {
     char tab[LOVnS_MaxTab];  
@@ -29,7 +30,17 @@ typedef struct LOVnS_blk {
         long NumWrite; //counter of write operations (disk writes)
    }LOVnS;
 
-   //function headers
+   //functions headers
+   // function headers
+void LOVnS_open(LOVnS **F,char *fname, char mode);
+void LOVnS_close(LOVnS *F);
+void LOVnS_readBlock(LOVnS *F, long i, LOVnS_block *buf);
+void LOVnS_writeBlock(LOVnS *F, long i, LOVnS_block *buf);
+void LOVnS_setHeader(LOVnS *F,  char *hname, long val);
+long LOVnS_getHeader(LOVnS *F,  char *hname);
+long LOVnS_allocBlock(LOVnS *F);
+void LOVnS_freeBlock(LOVnS *F, long i);
+void LOVnS_resetIO(LOVnS *F);
    
 
 #endif
