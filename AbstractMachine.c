@@ -1,3 +1,3 @@
 #include <stdio.h>
-#include "HeadAM.h"
+#include "HeadAbstractMachine.h"
 

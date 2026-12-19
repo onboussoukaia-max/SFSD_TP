@@ -1,4 +1,4 @@
 #ifndef headfunctions_h
 #define headfunctions_h 
-#include "HeadAM.h"
+#include "HeadAbstractMachine.h"
 #endif
