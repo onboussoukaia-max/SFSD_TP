@@ -15,4 +15,5 @@ typedef struct Subscriber {
 //functions headers
 int LoadSubscriber(Subscriber *sub , char *rec);
 int UnloadSubscriber(Subscriber *sub , char *rec);
+void generateSubscriber(Subscriber *sub);
 #endif
