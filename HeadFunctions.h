@@ -11,4 +11,8 @@ typedef struct Subscriber {
     int balance; // credit
     char del; //deleted flag (0 = active, 1 = deleted)
 } Subscriber;
+
+//functions headers
+int LoadSubscriber(Subscriber *sub , char *rec);
+int UnloadSubscriber(Subscriber *sub , char *rec);
 #endif
