@@ -130,7 +130,7 @@ void generateSubscriber(Subscriber *sub)
 
     //randomize a  phone number starting with 05 or 06 or 07 and followed by 8 random digits
     // since the random can't generate an 8 digits number directly, we will generate 2 four digits numbers and concatenate them 
-    sprintf(sub->phoneNum,"0%d%04d%04d", 5 + rand() % 3, rand() % 10000, rand() % 10000);
+    sprintf(sub->phoneNum,"0%d%04d%04d", 5 + rand() % 3, rand() % 10000, rand() % 10000); //5 + rand() % 3 gives 5 or 6 or 7 the algerian mobile prefixes
 
     //generating a random balance
     sub->balance = rand() % 5001; // the remainder is between 0 and 5000(included)
