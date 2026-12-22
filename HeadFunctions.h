@@ -13,6 +13,27 @@ typedef struct Subscriber {
     int balance; // credit
     char del; //deleted flag 
 } Subscriber;
+//=================================================================================
+//===============================subscribers indexes structures====================================================
+//1 entry per block (largest key,block @)
+typedef struct {
+    char max_phoneNum[11]; //largest phoneNum in the block
+    long blk;             // block number in the LOVnS file
+} Idx1_entry;
+
+//dynamic sparse (clustered) index table in RAM
+typedef struct {
+    Idx1_entry *tab; // dynamic array 
+    int nbEntries;   // current number of entries (same as number of blocks)
+    int capacity;    // current allocated size of tab
+} Idx1_num;
+
+//helper functions for dynamic Idx1_num
+void initIdx1_num(Idx1_num *idx);
+void growIdx1(Idx1_num *idx);
+void freeIdx1_num(Idx1_num *idx);
+//==================================================================================
+
 
 //functions headers
 int LoadSubscriber(Subscriber *sub , char *rec);
@@ -20,7 +41,7 @@ int UnloadSubscriber(Subscriber *sub , char *rec);
 void generateSubscriber(Subscriber *sub);
 bool phoneExists(Subscriber tab[], int count, char *phoneNum);
 void quickSort(Subscriber tab[], int left, int right);
-void bulkLoadSubscribers(char *filename, int N);
+void bulkLoadSubscribers(char *filename, int N, Idx1_num *idx);
 void displayFile(char *filename);
 #endif
 //--------------------------------------------connexions stucture ------------------------------------------------//
