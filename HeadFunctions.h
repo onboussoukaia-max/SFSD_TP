@@ -20,6 +20,8 @@ int UnloadSubscriber(Subscriber *sub , char *rec);
 void generateSubscriber(Subscriber *sub);
 bool phoneExists(Subscriber tab[], int count, char *phoneNum);
 void quickSort(Subscriber tab[], int left, int right);
+void bulkLoadSubscribers(char *filename, int N);
+void displayFile(char *filename);
 #endif
 //--------------------------------------------connexions stucture ------------------------------------------------//
 #ifndef CONNECTIONS_H

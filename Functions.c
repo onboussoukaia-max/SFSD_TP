@@ -201,28 +201,23 @@ void quickSort(Subscriber tab[], int left, int right)
 }
 
 //***************************************************************************************** */
-// Generates N unique subscribers, sorts them in RAM, and bulk loads into a LOVnS file (75% load factor)
+// Generates N unique subscribers, sorts them in RAM, and bulk load into  LOVnS file with a bulk loading factor =75%
 void bulkLoadSubscribers(char *filename, int N)
 {
     LOVnS *F;
     LOVnS_block buf;
     Subscriber *tab;
-    char rec_str[LOVnS_MaxTab];             // record in string format
+    char rec_str[LOVnS_MaxTab]; //record in string format
     int limit = (int)(LOVnS_MaxTab * 0.75); // 384 bytes (75% of 512)
     int k, j, rec_len;
-    long headBlk, currBlk, nextBlk, nbBlocks;
+    long currBlk, nextBlk;
 
-    // Create an empty file if N <= 0
+    // create an empty file if N <= 0
     if (N <= 0) {
         LOVnS_open(&F, filename, 'N');
-        if (F == NULL) {
-            printf("Error: could not create file %s.\n", filename);
-            return;
-        }
-        LOVnS_setHeader(F, "head", -1);
-        LOVnS_setHeader(F, "nbBlocks", 0);
-        LOVnS_setHeader(F, "nbRecords", 0);
-        LOVnS_setHeader(F, "delRecs", 0);
+        buf.used = 0;
+        buf.next = -1;
+        LOVnS_writeBlock(F, LOVnS_getHeader(F, "head"), &buf);
         LOVnS_close(F);
         return;
     }
@@ -241,33 +236,25 @@ void bulkLoadSubscribers(char *filename, int N)
         } while (phoneExists(tab, k, tab[k].phoneNum));
     }
 
-    //sort the tab in ascending order by phoneNum
-    quickSort(tab, 0, N - 1);
+    quickSort(tab, 0, N - 1); //sort it by phoneNum
 
     //open a new LOVnS file and pack records into blocks filled up to 75%
     LOVnS_open(&F, filename, 'N');
-    if (F == NULL) {
-        printf("Error: could not create file %s.\n", filename);
-        free(tab);
-        return;
-    }
 
-    currBlk = LOVnS_allocBlock(F);
-    headBlk = currBlk; // save the first block for the file header
-    nbBlocks = 1;
+    currBlk = LOVnS_getHeader(F, "head"); // block 1 is already allocated by LOVnS_open
     buf.used = 0;
     buf.next = -1;
 
     for (k = 0; k < N; k++) {
         rec_len = LoadSubscriber(&tab[k], rec_str);
+
         //if adding this record passes 75%, save the current block and open a new one
         if (buf.used + rec_len > limit && buf.used > 0) {
             nextBlk = LOVnS_allocBlock(F);
-            buf.next = nextBlk;                 //link current block to the next block
-            LOVnS_writeBlock(F, currBlk, &buf); //flush current block to disk
+            buf.next = nextBlk;                  // link current block to the next block
+            LOVnS_writeBlock(F, currBlk, &buf);  // flush current block to disk
 
-            currBlk = nextBlk;                  //move to the new block
-            nbBlocks++;
+            currBlk = nextBlk;                   // move to the new block
             buf.used = 0;
             buf.next = -1;
         }
@@ -284,18 +271,73 @@ void bulkLoadSubscribers(char *filename, int N)
     LOVnS_writeBlock(F, currBlk, &buf);
 
     // Update the file header
-    LOVnS_setHeader(F, "head", headBlk);
-    LOVnS_setHeader(F, "nbBlocks", nbBlocks);
     LOVnS_setHeader(F, "nbRecords", N);
     LOVnS_setHeader(F, "delRecs", 0);
 
-    //close the file and free the temporary tab
+    //close the file and throw away the temporary RAM bucket
     LOVnS_close(F);
     free(tab);
 }
 
+//****************************************************************************************** */
+//***************************************************************************************** */
+// Displays the file header, every block, and all subscribers inside a LOVnS file
+void displayFile(char *filename)
+{
+    LOVnS *F;
+    LOVnS_block buf;
+    Subscriber sub;
+    long currBlk;
+    int pos, rec_len;
 
+    LOVnS_open(&F, filename, 'E'); // open existing file
 
+    // 1. Print file header info
+    printf("\n==================== FILE HEADER ====================\n");
+    printf("Head block      : %ld\n", LOVnS_getHeader(F, "head"));
+    printf("Number of blocks: %ld\n", LOVnS_getHeader(F, "nbBlocks"));
+    printf("Active records  : %ld\n", LOVnS_getHeader(F, "nbRecords"));
+    printf("Deleted records : %ld\n", LOVnS_getHeader(F, "delRecs"));
+    printf("Next new block  : %ld\n", LOVnS_getHeader(F, "newblock"));
+    printf("Free blocks head: %ld\n", LOVnS_getHeader(F, "freeblock"));
+    printf("=====================================================\n");
+
+    // 2. Walk through the linked list of blocks
+    currBlk = LOVnS_getHeader(F, "head");
+
+    while (currBlk != -1) {
+        LOVnS_readBlock(F, currBlk, &buf);
+
+        printf("\n--- Block %ld (used: %d / %d bytes | next: %ld) ---\n",
+               currBlk, buf.used, LOVnS_MaxTab, buf.next);
+
+        if (buf.used == 0) {
+            printf("  (empty block)\n");
+        }
+
+        // Unpack records one by one inside buf.tab
+        pos = 0;
+        while (pos < buf.used) {
+            rec_len = UnloadSubscriber(&sub, &buf.tab[pos]);
+
+            // Safety check so a corrupted record doesn't cause an infinite loop
+            if (rec_len <= 0) {
+                printf("  [Error: invalid record length at byte %d]\n", pos);
+                break;
+            }
+
+            printf("  [del=%d] %s | %4d DA | %-20s | %s\n",
+                   sub.del, sub.phoneNum, sub.balance, sub.name, sub.address);
+
+            pos += rec_len; // jump to the start of the next record
+        }
+
+        currBlk = buf.next; // move to the next block in the chain
+    }
+
+    printf("\nTotal disk reads: %ld\n", F->NumRead);
+    LOVnS_close(F);
+}
 
 
 
