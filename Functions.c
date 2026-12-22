@@ -141,7 +141,167 @@ void generateSubscriber(Subscriber *sub)
     //random full address (15 x 29 = 435 combinations)
       sprintf(sub->address, "%s, %s", streets[rand() % 15], cities[rand() % 29]);
 }
-//********************************************************************************************************************************* */
+
+//***************************************************************************** */
+// a function the checks if a phone number is already generated and exists in the array of generated subscribers
+bool phoneExists(Subscriber tab[], int count, char *phoneNum)
+{
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (strcmp(tab[i].phoneNum, phoneNum) == 0) {
+            return true; // duplicate found
+        }
+    }
+
+    return false; // unique, safe to use
+}
+
+//****************************************************************************************** */
+//sorts tab of subscribers using recursive quick sort method in ascending order by phoneNum
+void quickSort(Subscriber tab[], int left, int right)
+{
+    int i = left;
+    int j = right;
+    Subscriber pivot = tab[(left + right) / 2]; // pick the middle subscriber as pivot
+    Subscriber temp;
+
+    if (left >= right) {
+        return; //sorted 
+    }
+
+    while (i <= j) {
+        // increment i right until we find a phoneNum >= pivot
+        while (strcmp(tab[i].phoneNum, pivot.phoneNum) < 0) {
+            i++;
+        }
+
+        //decrement j until we find a phoneNum <= pivot
+        while (strcmp(tab[j].phoneNum, pivot.phoneNum) > 0) {
+            j--;
+        }
+
+        //swap subscribers and carry on
+        if (i <= j) {
+            temp = tab[i];
+            tab[i] = tab[j];
+            tab[j] = temp;
+            i++;
+            j--;
+        }
+    }
+
+    // Sort the left nand the right halves
+    if (left < j) {
+        quickSort(tab, left, j);
+    }
+    if (i < right) {
+        quickSort(tab, i, right);
+    }
+}
+
+//***************************************************************************************** */
+// Generates N unique subscribers, sorts them in RAM, and bulk loads into a LOVnS file (75% load factor)
+void bulkLoadSubscribers(char *filename, int N)
+{
+    LOVnS *F;
+    LOVnS_block buf;
+    Subscriber *tab;
+    char rec_str[LOVnS_MaxTab];             // record in string format
+    int limit = (int)(LOVnS_MaxTab * 0.75); // 384 bytes (75% of 512)
+    int k, j, rec_len;
+    long headBlk, currBlk, nextBlk, nbBlocks;
+
+    // Create an empty file if N <= 0
+    if (N <= 0) {
+        LOVnS_open(&F, filename, 'N');
+        if (F == NULL) {
+            printf("Error: could not create file %s.\n", filename);
+            return;
+        }
+        LOVnS_setHeader(F, "head", -1);
+        LOVnS_setHeader(F, "nbBlocks", 0);
+        LOVnS_setHeader(F, "nbRecords", 0);
+        LOVnS_setHeader(F, "delRecs", 0);
+        LOVnS_close(F);
+        return;
+    }
+
+    //allocate the temporary array "tab" of subscribers in RAM
+    tab = (Subscriber *)malloc(N * sizeof(Subscriber));
+    if (tab == NULL) {
+        printf("Error: memory allocation failed.\n");
+        return;
+    }
+
+    //fill the tab with N unique random subscribers
+    for (k = 0; k < N; k++) {
+        do {
+            generateSubscriber(&tab[k]);
+        } while (phoneExists(tab, k, tab[k].phoneNum));
+    }
+
+    //sort the tab in ascending order by phoneNum
+    quickSort(tab, 0, N - 1);
+
+    //open a new LOVnS file and pack records into blocks filled up to 75%
+    LOVnS_open(&F, filename, 'N');
+    if (F == NULL) {
+        printf("Error: could not create file %s.\n", filename);
+        free(tab);
+        return;
+    }
+
+    currBlk = LOVnS_allocBlock(F);
+    headBlk = currBlk; // save the first block for the file header
+    nbBlocks = 1;
+    buf.used = 0;
+    buf.next = -1;
+
+    for (k = 0; k < N; k++) {
+        rec_len = LoadSubscriber(&tab[k], rec_str);
+        //if adding this record passes 75%, save the current block and open a new one
+        if (buf.used + rec_len > limit && buf.used > 0) {
+            nextBlk = LOVnS_allocBlock(F);
+            buf.next = nextBlk;                 //link current block to the next block
+            LOVnS_writeBlock(F, currBlk, &buf); //flush current block to disk
+
+            currBlk = nextBlk;                  //move to the new block
+            nbBlocks++;
+            buf.used = 0;
+            buf.next = -1;
+        }
+
+        //copy the record string byte by byte into buf.tab
+        for (j = 0; j < rec_len; j++) {
+            buf.tab[buf.used] = rec_str[j];
+            buf.used++;
+        }
+    }
+
+    //write the very last block (it is still sitting in RAM)
+    buf.next = -1;
+    LOVnS_writeBlock(F, currBlk, &buf);
+
+    // Update the file header
+    LOVnS_setHeader(F, "head", headBlk);
+    LOVnS_setHeader(F, "nbBlocks", nbBlocks);
+    LOVnS_setHeader(F, "nbRecords", N);
+    LOVnS_setHeader(F, "delRecs", 0);
+
+    //close the file and free the temporary tab
+    LOVnS_close(F);
+    free(tab);
+}
+
+
+
+
+
+
+
+
+//************************************************************************************************** */
 //----------------------------- connexions funcions -------------------------------------------------
 
 #define MAXRID 4096     /* max records sharing one phone number handled at once */

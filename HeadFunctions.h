@@ -2,6 +2,7 @@
 #define headfunctions_h 
 #include "HeadAbstractMachine.h"
 #include <stdint.h>
+#include <stdbool.h>
 //--------------------------------------------Subscribers stucture ------------------------------------------------//
 #define MaxName 30
 #define MaxAddress 50
@@ -10,13 +11,15 @@ typedef struct Subscriber {
     char address[MaxAddress]; //subscriber address
     char phoneNum[11]; //subscriber phone number
     int balance; // credit
-    char del; //deleted flag (0 = active, 1 = deleted)
+    char del; //deleted flag 
 } Subscriber;
 
 //functions headers
 int LoadSubscriber(Subscriber *sub , char *rec);
 int UnloadSubscriber(Subscriber *sub , char *rec);
 void generateSubscriber(Subscriber *sub);
+bool phoneExists(Subscriber tab[], int count, char *phoneNum);
+void quickSort(Subscriber tab[], int left, int right);
 #endif
 //--------------------------------------------connexions stucture ------------------------------------------------//
 #ifndef CONNECTIONS_H
