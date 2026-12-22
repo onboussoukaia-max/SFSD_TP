@@ -141,3 +141,132 @@ void generateSubscriber(Subscriber *sub)
     //random full address (15 x 29 = 435 combinations)
       sprintf(sub->address, "%s, %s", streets[rand() % 15], cities[rand() % 29]);
 }
+//********************************************************************************************************************************* */
+//----------------------------- connexions funcions -------------------------------------------------
+
+#define MAXRID 4096     /* max records sharing one phone number handled at once */
+
+/* ---------- fixed-length record <-> bytes (30 bytes, no padding) ---------- */
+static void packRec(const Connection *r, unsigned char *p) {
+    memcpy(p, &r->timestamp, 8); p += 8;
+    memcpy(p, r->phoneNum, 10);  p += 10;
+    memcpy(p, &r->x, 4);         p += 4;
+    memcpy(p, &r->y, 4);         p += 4;
+    memcpy(p, &r->stID, 4);
+}
+static void unpackRec(Connection *r, const unsigned char *p) {
+    memcpy(&r->timestamp, p, 8); p += 8;
+    memcpy(r->phoneNum, p, 10); r->phoneNum[10] = '\0'; p += 10;
+    memcpy(&r->x, p, 4);         p += 4;
+    memcpy(&r->y, p, 4);         p += 4;
+    memcpy(&r->stID, p, 4);
+}
+
+/* ------------------------------ open / close ------------------------------ */
+void Conn_open(ConnFile **C, char *dataName, char *idxName, char mode) {
+    *C = (ConnFile *)malloc(sizeof(ConnFile));
+    if (*C == NULL) { fprintf(stderr, "Conn_open: Memory allocation failed\n"); exit(EXIT_FAILURE); }
+    TnOF_open(&(*C)->data, dataName, mode);
+    BPT_open(&(*C)->idx, idxName, mode);
+}
+void Conn_close(ConnFile *C) {
+    TnOF_close(C->data);
+    BPT_close(C->idx);
+    free(C);
+}
+void Conn_resetIO(ConnFile *C) { TnOF_resetIO(C->data); BPT_resetIO(C->idx); }
+
+/* --------------------------------- insert --------------------------------- */
+/* The record is appended in the last block (unordered file), then its RID
+ * is added to the B+ Tree under its phone number. */
+BPT_RID Conn_insert(ConnFile *C, const Connection *rec) {
+    TnOF *F = C->data;
+    TnOF_block b;
+    long L = F->HEADER.nbBlocks;
+
+    if (L == 0) {                                   /* empty file */
+        L = TnOF_allocBlock(F);
+        memset(&b, 0, sizeof b);
+    } else {
+        TnOF_readBlock(F, L, &b);
+        if (b.nb >= CONN_BF) {                      /* last block is full */
+            L = TnOF_allocBlock(F);
+            memset(&b, 0, sizeof b);
+        }
+    }
+    int pos = b.nb;
+    packRec(rec, b.tab + pos * CONN_RECSZ);
+    b.nb++;
+    TnOF_writeBlock(F, L, &b);
+    F->HEADER.nbRecords++;
+
+    BPT_RID rid = { (int32_t)L, (int32_t)pos };
+    BPT_insert(C->idx, rec->phoneNum, rid);
+    return rid;
+}
+
+/* --------------------------- search with the index ------------------------- */
+int Conn_searchByPhone(ConnFile *C, const char *phone, Connection *out, int max) {
+    BPT_RID *rids = (BPT_RID *)malloc(MAXRID * sizeof(BPT_RID));
+    int n = BPT_search(C->idx, phone, rids, MAXRID);
+    if (n > max) n = max;
+    for (int k = 0; k < n; k++) {
+        TnOF_block b;
+        TnOF_readBlock(C->data, rids[k].blockNum, &b);
+        unpackRec(&out[k], b.tab + rids[k].offset * CONN_RECSZ);
+    }
+    free(rids);
+    return n;
+}
+
+/* --------------------------------- delete ---------------------------------- */
+int Conn_delete(ConnFile *C, const char *phone, int64_t timestamp) {
+    TnOF *F = C->data;
+    BPT_RID *rids = (BPT_RID *)malloc(MAXRID * sizeof(BPT_RID));
+    int n = BPT_search(C->idx, phone, rids, MAXRID);
+    TnOF_block b;
+    int found = -1;
+
+    /* 1. locate the record (phone, timestamp) among the RIDs of the phone */
+    for (int k = 0; k < n && found < 0; k++) {
+        Connection r;
+        TnOF_readBlock(F, rids[k].blockNum, &b);
+        unpackRec(&r, b.tab + rids[k].offset * CONN_RECSZ);
+        if (r.timestamp == timestamp) found = k;
+    }
+    if (found < 0) { free(rids); return 0; }
+    BPT_RID rid = rids[found];
+    free(rids);
+
+    /* 2. remove its RID from the index */
+    BPT_delete(C->idx, phone, rid);
+
+    /* 3. fill the hole with the LAST record of the file (file stays compact) */
+    long L = F->HEADER.nbBlocks;
+    TnOF_block bl, bh;
+    TnOF_readBlock(F, L, &bl);
+    int lastPos = bl.nb - 1;
+
+    if (!(rid.blockNum == L && rid.offset == lastPos)) {
+        Connection last;
+        unpackRec(&last, bl.tab + lastPos * CONN_RECSZ);
+        if (rid.blockNum == L) {                       /* hole in the last block */
+            memcpy(bl.tab + rid.offset * CONN_RECSZ, bl.tab + lastPos * CONN_RECSZ, CONN_RECSZ);
+        } else {
+            TnOF_readBlock(F, rid.blockNum, &bh);
+            memcpy(bh.tab + rid.offset * CONN_RECSZ, bl.tab + lastPos * CONN_RECSZ, CONN_RECSZ);
+            TnOF_writeBlock(F, rid.blockNum, &bh);
+        }
+        /* the moved record has a new RID: update the index */
+        BPT_RID oldRid = { (int32_t)L, (int32_t)lastPos };
+        BPT_updateRID(C->idx, last.phoneNum, oldRid, rid);
+    }
+    bl.nb--;
+    if (bl.nb == 0) F->HEADER.nbBlocks--;              /* last block disappears */
+    else            TnOF_writeBlock(F, L, &bl);
+    F->HEADER.nbRecords--;
+    return 1;
+}
+
+
+
