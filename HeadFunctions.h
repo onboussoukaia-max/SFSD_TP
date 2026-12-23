@@ -70,15 +70,42 @@ void    Conn_close(ConnFile *C);
 BPT_RID Conn_insert(ConnFile *C, const Connection *rec);
 /* indexed search : all records of a phone number (returns how many, <= max) */
 int     Conn_searchByPhone(ConnFile *C, const char *phone, Connection *out, int max);
-/* sequential search (no index), used to compare the number of disk accesses */
-int     Conn_seqSearch(ConnFile *C, const char *phone, Connection *out, int max);
 /* deletes the record (phone, timestamp); returns 1 if it existed.
  * The last record of the file fills the hole and its RID is updated in the index. */
 int     Conn_delete(ConnFile *C, const char *phone, int64_t timestamp);
-/* rebuilds Idx4_num by scanning Connections.dat */
-void    Conn_rebuildIndex(ConnFile *C, char *idxName);
-
 void    Conn_print(const Connection *r);
 void    Conn_resetIO(ConnFile *C);
+
+#endif
+
+//--------------------------------------------stations stucture ------------------------------------------------//
+
+#ifndef STATIONS_H
+#define STATIONS_H
+
+typedef struct {
+    int32_t stID;            /* unique identifier of the station (sort key)    */
+    int32_t x, y;            /* position of the station                        */
+    int32_t coverageRadius;  /* coverage radius                                */
+    int32_t maxcapacity;     /* max number of simultaneous communications      */
+} Station;
+
+#define STATION_RECSZ 20                                  /* 5 x 4 bytes        */
+#define STATION_BF    ((TnOF_BSIZE - 4) / STATION_RECSZ)  /* 508 / 20 = 25      */
+
+/* The Stations file is a TOF file (contiguous, ordered by stID) stored */
+void Station_open(TnOF **F, char *fname, char mode);   /* 'E' existing, else new */
+void Station_close(TnOF *F);
+
+/* binary search on stID. Returns 1 if found (station copied in *out).
+ * *recIdx = rank (0..nbRecords-1) of the record if found, or the rank where
+ * it should be inserted if not found. */
+int  Station_search(TnOF *F, int32_t stID, Station *out, long *recIdx);
+/* ordered insertion; returns 0 (rejected) if the stID already exists */
+int  Station_insert(TnOF *F, const Station *s);
+/* deletion by stID with shifting of the following records; 1 if deleted */
+int  Station_delete(TnOF *F, int32_t stID);
+
+void Station_print(const Station *s);
 
 #endif

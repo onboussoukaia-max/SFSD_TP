@@ -427,5 +427,136 @@ int Conn_delete(ConnFile *C, const char *phone, int64_t timestamp) {
     return 1;
 }
 
+//********************************************************************************************************************************* */
+//----------------------------- Stations functions (TOF file on top of TnOF) ----------------------------------
+
+/* ---------- fixed-length record <-> bytes (20 bytes) ---------- */
+static void packStation(const Station *s, unsigned char *p) {
+    memcpy(p, &s->stID, 4);           p += 4;
+    memcpy(p, &s->x, 4);              p += 4;
+    memcpy(p, &s->y, 4);              p += 4;
+    memcpy(p, &s->coverageRadius, 4); p += 4;
+    memcpy(p, &s->maxcapacity, 4);
+}
+static void unpackStation(Station *s, const unsigned char *p) {
+    memcpy(&s->stID, p, 4);           p += 4;
+    memcpy(&s->x, p, 4);              p += 4;
+    memcpy(&s->y, p, 4);              p += 4;
+    memcpy(&s->coverageRadius, p, 4); p += 4;
+    memcpy(&s->maxcapacity, p, 4);
+}
+
+/* ------------------------------ open / close ------------------------------ */
+void Station_open(TnOF **F, char *fname, char mode) { TnOF_open(F, fname, mode); }
+void Station_close(TnOF *F)                          { TnOF_close(F); }
+
+/* ------------------------------ binary search ----------------------------- */
+int Station_search(TnOF *F, int32_t stID, Station *out, long *recIdx) {
+    long lo = 0, hi = F->HEADER.nbRecords - 1;
+    long cur = -1;                                   /* block held in buf */
+    TnOF_block b;
+    while (lo <= hi) {
+        long mid = (lo + hi) / 2;
+        long blk = mid / STATION_BF + 1;
+        int  pos = (int)(mid % STATION_BF);
+        if (blk != cur) { TnOF_readBlock(F, blk, &b); cur = blk; }
+        Station s;
+        unpackStation(&s, b.tab + pos * STATION_RECSZ);
+        if (s.stID == stID) {
+            if (out) *out = s;
+            if (recIdx) *recIdx = mid;
+            return 1;
+        }
+        if (s.stID < stID) lo = mid + 1; else hi = mid - 1;
+    }
+    if (recIdx) *recIdx = lo;                        /* insertion rank */
+    return 0;
+}
+
+/* -------------------------------- insertion ------------------------------- */
+int Station_insert(TnOF *F, const Station *s) {
+    long idx;
+    if (Station_search(F, s->stID, NULL, &idx)) return 0;   /* stID already exists */
+
+    long L = F->HEADER.nbBlocks;
+    long blk = idx / STATION_BF + 1;
+    int  start = (int)(idx % STATION_BF);
+    Station carry = *s;
+
+    /* shift the records of the blocks blk..L one position to the right:
+     * the last record of a full block moves to the beginning of the next one */
+    for (long j = blk; j <= L; j++) {
+        TnOF_block b;
+        TnOF_readBlock(F, j, &b);
+        int full = (b.nb == STATION_BF);
+        int cnt = b.nb;
+        Station overflow;
+        if (full) {
+            unpackStation(&overflow, b.tab + (STATION_BF - 1) * STATION_RECSZ);
+            cnt = STATION_BF - 1;                           /* last one is carried over */
+        }
+        memmove(b.tab + (start + 1) * STATION_RECSZ,
+                b.tab + start * STATION_RECSZ,
+                (size_t)(cnt - start) * STATION_RECSZ);
+        packStation(&carry, b.tab + start * STATION_RECSZ);
+        if (!full) {                                        /* room found: done */
+            b.nb++;
+            TnOF_writeBlock(F, j, &b);
+            F->HEADER.nbRecords++;
+            return 1;
+        }
+        TnOF_writeBlock(F, j, &b);
+        carry = overflow;
+        start = 0;
+    }
+    /* every block was full (or the file is empty): add a new block at the end */
+    TnOF_block nb;
+    memset(&nb, 0, sizeof nb);
+    long nbk = TnOF_allocBlock(F);
+    packStation(&carry, nb.tab);
+    nb.nb = 1;
+    TnOF_writeBlock(F, nbk, &nb);
+    F->HEADER.nbRecords++;
+    return 1;
+}
+
+/* -------------------------------- deletion -------------------------------- */
+int Station_delete(TnOF *F, int32_t stID) {
+    long idx;
+    if (!Station_search(F, stID, NULL, &idx)) return 0;
+
+    long L = F->HEADER.nbBlocks;
+    long j = idx / STATION_BF + 1;
+    int  start = (int)(idx % STATION_BF);
+    TnOF_block b;
+    TnOF_readBlock(F, j, &b);
+
+    /* shift the following records one position to the left:
+     * the first record of the next block fills the hole left at the end */
+    for (;;) {
+        memmove(b.tab + start * STATION_RECSZ,
+                b.tab + (start + 1) * STATION_RECSZ,
+                (size_t)(b.nb - start - 1) * STATION_RECSZ);
+        if (j < L) {
+            TnOF_block nxt;
+            TnOF_readBlock(F, j + 1, &nxt);
+            memcpy(b.tab + (b.nb - 1) * STATION_RECSZ, nxt.tab, STATION_RECSZ);
+            TnOF_writeBlock(F, j, &b);
+            b = nxt; j++; start = 0;
+        } else {
+            b.nb--;
+            if (b.nb == 0) F->HEADER.nbBlocks--;            /* last block disappears */
+            else           TnOF_writeBlock(F, j, &b);
+            break;
+        }
+    }
+    F->HEADER.nbRecords--;
+    return 1;
+}
+
+void Station_print(const Station *s) {
+    printf("stID=%d pos=(%d,%d) radius=%d maxcap=%d\n",
+           s->stID, s->x, s->y, s->coverageRadius, s->maxcapacity);
+}
 
 
